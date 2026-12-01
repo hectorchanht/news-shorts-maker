@@ -144,3 +144,27 @@ Dry run first (lists new posts, translates nothing):
   for the review archive; don't store the URLs.
 - Workers AI free tier: 10,000 neurons/day — a few translated posts/day is
   comfortably inside it.
+
+## Translate America site + logo
+
+`GET /` serves the 譯美國 · Translate America landing page
+(https://translateamerica.hectorchan.com). The logo/favicon set lives in
+`icons/` (US flag | Hong Kong flag split, play button on the seam — "H5"):
+`favicon.svg` (master, rounded square), `logo-square.svg` (full-bleed),
+`favicon.ico` (16/32/48), `apple-touch-icon.png` (180), `icon-192.png`,
+`icon-512.png`, plus `/site.webmanifest`.
+
+- After changing anything in `icons/`: `node scripts/gen-icons.js` (rewrites `src/icons.js`).
+- Test (no deps): `node scripts/test-site.js` → `site ok`.
+
+**Deploying:** the live custom domain is attached to the Worker
+**`hawley-translator-hk`**, not `news-shorts-maker` (the name in
+`wrangler.toml` since the repo rename). A plain `wrangler deploy` creates a
+new, unattached Worker. Deploy behind a preview first:
+
+```sh
+node scripts/test-site.js
+npx wrangler versions upload --name hawley-translator-hk   # prints a preview URL; check / and /favicon.ico there
+npx wrangler versions deploy --name hawley-translator-hk   # promote that version to 100%
+curl -sI https://translateamerica.hectorchan.com/favicon.ico   # expect 200 image/x-icon
+```

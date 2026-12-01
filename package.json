@@ -1,0 +1,9 @@
+{
+  "name": "news-shorts-maker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "icons": "node scripts/gen-icons.js",
+    "test": "node scripts/test-site.js"
+  }
+}
