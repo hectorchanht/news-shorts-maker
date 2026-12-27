@@ -1,18 +1,20 @@
 # news-shorts-maker
 
-Multi-source Instagram auto-translation pipeline producing Traditional
-Chinese (Hong Kong style) translations for the translator fan accounts:
+**[繁體中文](README.md) | [English](README.en.md)**
 
-- [@snhawleytranslatorhkunofficial](https://www.instagram.com/snhawleytranslatorhkunofficial) — translations of US Senator Josh Hawley's posts ([@senatorhawley](https://www.instagram.com/senatorhawley)).
-- [@trumptranslatorhkunofficial](https://www.instagram.com/trumptranslatorhkunofficial) — translations of Donald Trump's posts ([@realdonaldtrump](https://www.instagram.com/realdonaldtrump)).
+多來源 Instagram 自動翻譯 pipeline，為下列翻譯 fan account 產生繁體中文（香港用語）
+譯文：
 
-Scope: **post caption + text visible in images**. No video transcription (yet).
+- [@snhawleytranslatorhkunofficial](https://www.instagram.com/snhawleytranslatorhkunofficial)：翻譯美國參議員 Josh Hawley 的 post（[@senatorhawley](https://www.instagram.com/senatorhawley)）。
+- [@trumptranslatorhkunofficial](https://www.instagram.com/trumptranslatorhkunofficial)：翻譯 Donald Trump 的 post（[@realdonaldtrump](https://www.instagram.com/realdonaldtrump)）。
 
-> ⛔ **Review gate is mandatory.** This pipeline drafts translations only.
-> Nothing is ever posted to Instagram automatically — a human reviews and
-> approves every draft before publishing. See "Still needed" below.
+範圍：**post caption + 圖片中可見的文字**。（暫）不包括影片 transcription。
 
-## Architecture (in words)
+> ⛔ **人手審核關卡為強制。** 本 pipeline 只草擬譯文。
+> 絕不自動發佈任何內容至 Instagram：每份草稿均須由真人審閱並
+> 批准，方可發佈。見下文「尚待完成」。
+
+## 架構（文字說明）
 
 ```
 ┌──────────────────┐      ┌─────────────────────────┐      ┌──────────────────────┐
@@ -38,63 +40,63 @@ Scope: **post caption + text visible in images**. No video transcription (yet).
 └──────────────────┘      └─────────────────────────┘      └──────────────────────┘
 ```
 
-Data flow per new post:
+每個新 post 的資料流程：
 
-1. **Poll** — `scripts/poll.py` asks `instagram-cli` for the latest posts from
-   `@senatorhawley`, filters out ids already in `watermark.json`.
-2. **Resolve media** — image URLs come from Instagram's public oEmbed endpoint
-   (`/api/v1/oembed/` → `thumbnail_url`, a scontent CDN URL), which works for
-   every post type — this is what unlocks plain image posts, for which
-   `instagram-cli` exposes no media URL at all. (Carousels: first image only.)
-   Reels fall back to `yt-dlp --print thumbnail`.
-3. **OCR (two tiers)** — Tier 1: PaddleOCR **PP-OCRv5** (`PP-OCRv5_mobile_det` +
-   `en_PP-OCRv5_mobile_rec`, score threshold 0.5) — the *same engine and
-   settings* realufo.org's crawler uses (`realufo/crawler/ingest/ocr.py`).
-   PaddleOCR needs Python + native libs so it can't run inside a Cloudflare
-   Worker; it runs here on the VM via the `.venv-ocr` venv (see Cron setup).
-   Tier 2 (fallback): if PaddleOCR can't run on the VM, the poller also sends
-   the image URLs and the Worker OCRs them with a Workers AI vision model —
-   so image text is still extracted either way. The draft records which tier
-   produced the text (via `warnings`).
-4. **Translate** — caption + OCR'd texts are POSTed to the Worker's
-   `/translate` with the source name; the Worker returns Traditional Chinese
-   (HK 書面語, per-source name rules: 霍利 for Hawley, 特朗普 for Trump;
-   @mentions/#hashtags kept, line breaks preserved).
-5. **Queue** — media is downloaded and watermarked (images: PIL bottom bar;
-   videos: full mp4 via yt-dlp + ffmpeg drawtext burn-in; originals kept as
-   `src*`, watermarked `img*`/`clip*` is what gets published), the draft
-   (EN + ZH + OCR results + warnings) is appended to `review_queue.json`,
-   the watermark advances.
+1. **Poll**：`scripts/poll.py` 向 `instagram-cli` 查詢 `@senatorhawley` 的最新 post，
+   並濾除 `watermark.json` 內已有的 id。
+2. **解析媒體**：圖片 URL 來自 Instagram 公開的 oEmbed endpoint
+   （`/api/v1/oembed/` → `thumbnail_url`，即 scontent CDN URL），適用於
+   所有 post 類型。純圖片 post 正因此得以處理，因為
+   `instagram-cli` 完全不提供其媒體 URL。（Carousel：只取第一張圖。）
+   Reel 則 fallback 至 `yt-dlp --print thumbnail`。
+3. **OCR（兩層）**：Tier 1 為 PaddleOCR **PP-OCRv5**（`PP-OCRv5_mobile_det` +
+   `en_PP-OCRv5_mobile_rec`，score threshold 0.5），引擎及設定與
+   realufo.org 的 crawler *完全相同*（`realufo/crawler/ingest/ocr.py`）。
+   PaddleOCR 需要 Python + native lib，無法在 Cloudflare
+   Worker 內執行；故在此 VM 上經 `.venv-ocr` venv 執行（見「Cron 設定」）。
+   Tier 2（fallback）：若 PaddleOCR 無法在 VM 執行，poller 會一併送出
+   圖片 URL，由 Worker 以 Workers AI vision model 作 OCR；
+   因此無論如何均可抽取圖片文字。草稿會記錄文字由哪一層
+   產生（經 `warnings`）。
+4. **翻譯**：caption + OCR 所得文字連同來源名稱，POST 至 Worker 的
+   `/translate`；Worker 回傳繁體中文
+   （HK 書面語，按來源套用譯名規則：Hawley 譯霍利，Trump 譯特朗普；
+   保留 @mentions/#hashtags 及換行）。
+5. **排隊**：下載媒體並加上 watermark（圖片：PIL 底部橫條；
+   影片：以 yt-dlp 取完整 mp4 + ffmpeg drawtext 燒錄；原檔保留為
+   `src*`，發佈者為已加 watermark 的 `img*`/`clip*`），草稿
+   （EN + ZH + OCR 結果 + warnings）附加至 `review_queue.json`，
+   watermark 隨之推進。
 
-## Deploy the Worker
+## Deploy Worker
 
-Cloudflare API tokens do **not** work from the operator VM (all tokens 401
-there) — deploys go through the dashboard, never `wrangler deploy` from here.
+Cloudflare API token 在 operator VM 上**無法**使用（所有 token 在該處均回 401），
+故 deploy 一律經 dashboard，絕不在此執行 `wrangler deploy`。
 
-1. Cloudflare dashboard → **Workers & Pages** → **Create** → **Connect to Git**.
-2. Select the `hectorchanht/news-shorts-maker` repo, branch `main`.
-3. Build settings: no build command needed (plain JS worker). The git
-   integration auto-deploys on every push to `main`.
-4. Under **Bindings**, confirm the **AI** binding exists (Workers AI).
-   `wrangler.toml` already declares `[ai] binding = "AI"` — no secrets needed.
-5. Note the `*.workers.dev` URL → set it as `HAWLEY_TRANSLATOR_URL` on the VM.
-6. Smoke test: `GET /health` should return `{"ok":true}`.
+1. Cloudflare dashboard → **Workers & Pages** → **Create** → **Connect to Git**。
+2. 選擇 `hectorchanht/news-shorts-maker` repo，branch `main`。
+3. Build 設定：無須 build command（純 JS worker）。git
+   integration 會在每次 push 至 `main` 時自動 deploy。
+4. 在 **Bindings** 下，確認 **AI** binding 存在（Workers AI）。
+   `wrangler.toml` 已宣告 `[ai] binding = "AI"`，無須 secret。
+5. 記下 `*.workers.dev` URL → 在 VM 上設為 `HAWLEY_TRANSLATOR_URL`。
+6. Smoke test：`GET /health` 應回傳 `{"ok":true}`。
 
-## Cron setup (VM)
+## Cron 設定（VM）
 
 ```bash
-# one-time: dedicated venv for PaddleOCR (heavy: ~2 GB with paddlepaddle)
+# 只需一次：PaddleOCR 專用 venv（體積大：連 paddlepaddle 約 2 GB）
 python3 -m venv ~/workspace/goals/hawley-ig-auto-translate-bot/.venv-ocr
 ~/workspace/goals/hawley-ig-auto-translate-bot/.venv-ocr/bin/pip install -r scripts/requirements.txt
 
-# every 4 hours: poll, OCR, translate, queue drafts for review
+# 每 4 小時：poll、OCR、翻譯，將草稿排隊待審
 0 */4 * * * HAWLEY_TRANSLATOR_URL=https://news-shorts-maker.<acct>.workers.dev \
   ~/workspace/goals/hawley-ig-auto-translate-bot/.venv-ocr/bin/python \
   /path/to/news-shorts-maker/scripts/poll.py --source hawley \
   --state-dir ~/workspace/goals/hawley-ig-auto-translate-bot/hidden_files \
   >> ~/workspace/goals/hawley-ig-auto-translate-bot/hidden_files/poll.log 2>&1
 
-# same for Trump (separate watermark + review queue files per source)
+# Trump 同理（每個來源各有獨立的 watermark + review queue 檔案）
 30 */4 * * * HAWLEY_TRANSLATOR_URL=https://news-shorts-maker.<acct>.workers.dev \
   ~/workspace/goals/hawley-ig-auto-translate-bot/.venv-ocr/bin/python \
   /path/to/news-shorts-maker/scripts/poll.py --source trump \
@@ -102,45 +104,45 @@ python3 -m venv ~/workspace/goals/hawley-ig-auto-translate-bot/.venv-ocr
   >> ~/workspace/goals/hawley-ig-auto-translate-bot/hidden_files/poll_trump.log 2>&1
 ```
 
-Dry run first (lists new posts, translates nothing):
+先作 dry run（列出新 post，不翻譯任何內容）：
 
 ```bash
 ~/workspace/goals/hawley-ig-auto-translate-bot/.venv-ocr/bin/python scripts/poll.py --dry-run            # hawley
 ~/workspace/goals/hawley-ig-auto-translate-bot/.venv-ocr/bin/python scripts/poll.py --source trump --dry-run  # trump
 ```
 
-## Still needed (not done by this scaffold)
+## 尚待完成（本 scaffold 未涵蓋）
 
-- [x] **Trump translator IG account created** 2026-10-05: `@trumptranslatorhkunofficial` (display name 美國特朗普總統香港翻譯(非官方)). Watermark text in `SOURCES["trump"]` already matches — no code change needed.
-- [ ] **Hector links `@snhawleytranslatorhkunofficial` to Muse** in Meta
-      Accounts Center (today only `@realufo_org` is linked, so nothing can be
-      published to the translator account yet). Note: Meta allows only ONE
-      Meta account per Accounts Center and the slot is taken by the
-      load-bearing `@realufo_org` link (poller reads sources through it) —
-      the new Trump account will hit the same wall; expect manual posting
-      from the IG app for both accounts.
-- [ ] **Explicit approval before ANY live auto-posting.** Publishing = sending
-      as Hector; per his standing rules this needs his explicit go-ahead.
-      The pipeline is intentionally review-gated until then.
-- [ ] **Review-queue approval flow** — decide where drafts get approved
-      (e.g. Telegram gate like the RealUFO Shorts flow, or manual IG posting).
-- [ ] Optional later: video transcription, carousel multi-image resolution,
-      scheduled poster once auto-posting is approved.
+- [x] **已建立 Trump 翻譯 IG 帳戶**，2026-10-05：`@trumptranslatorhkunofficial`（顯示名稱 美國特朗普總統香港翻譯(非官方)）。`SOURCES["trump"]` 內的 watermark 文字已相符，無須改動 code。
+- [ ] **由 Hector 將 `@snhawleytranslatorhkunofficial` 連結至 Muse**，於 Meta
+      Accounts Center 操作（現時只連結了 `@realufo_org`，故暫時無法
+      向該翻譯帳戶發佈任何內容）。注意：Meta 每個 Accounts Center 只容許**一個**
+      Meta 帳戶，而該名額已由不可移除的
+      `@realufo_org` 連結佔用（poller 經它讀取來源）；
+      新的 Trump 帳戶亦會遇到同一障礙。預計兩個帳戶均須
+      經 IG app 人手發佈。
+- [ ] **任何 live 自動發佈之前，須取得明確批准。** 發佈 = 以 Hector
+      名義發送；按 Hector 的既定規則，此舉須獲其明確准許。
+      在此之前，pipeline 刻意保留審核關卡。
+- [ ] **審核隊列的批准流程**：決定在何處批准草稿
+      （例如仿照 RealUFO Shorts 流程的 Telegram gate，或人手在 IG 發佈）。
+- [ ] 日後可選：影片 transcription、carousel 多圖解析、
+      自動發佈獲批後的定時 poster。
 
-## Known limitations
+## 已知限制
 
-- PaddleOCR's models can't be fetched with `huggingface_hub` from the
-  operator VM (the egress proxy mangles HF URLs) — download them with
-  `curl -L` into `~/.paddlex/official_models/<model>/` instead, and
-  `pip install paddlepaddle` separately (paddleocr doesn't pull it in).
-  Note (2026-10-05): PaddlePaddle 3.3.1's oneDNN executor fails on
-  `PP-OCRv5_mobile_det` on this VM (`ConvertPirAttribute2RuntimeAttribute`
-  unimplemented) — the same pinned versions run fine in GitHub Actions.
-  The Worker's vision-model OCR fallback covers this VM until the runtime
-  is fixed.
-- oEmbed `thumbnail_url` is 640px and carousels expose only the first image —
-  small text and later carousel slides aren't OCR'd (caption still translated).
-- `scontent` CDN URLs expire — the poller downloads local copies immediately
-  for the review archive; don't store the URLs.
-- Workers AI free tier: 10,000 neurons/day — a few translated posts/day is
-  comfortably inside it.
+- operator VM 無法以 `huggingface_hub` 下載 PaddleOCR 的 model
+  （egress proxy 會破壞 HF URL）。請改用
+  `curl -L` 下載至 `~/.paddlex/official_models/<model>/`，並另外執行
+  `pip install paddlepaddle`（paddleocr 不會自動安裝它）。
+  備註（2026-10-05）：PaddlePaddle 3.3.1 的 oneDNN executor 在此 VM 上執行
+  `PP-OCRv5_mobile_det` 會失敗（`ConvertPirAttribute2RuntimeAttribute`
+  unimplemented）；相同的 pinned version 在 GitHub Actions 則運作正常。
+  runtime 修復之前，此 VM 由 Worker 的 vision-model OCR fallback
+  補上。
+- oEmbed `thumbnail_url` 為 640px，carousel 亦只提供第一張圖；
+  細小文字及 carousel 其後各張不會作 OCR（caption 仍會翻譯）。
+- `scontent` CDN URL 會過期；poller 會即時下載本機副本，
+  供審核存檔之用。切勿儲存這些 URL。
+- Workers AI free tier：每日 10,000 neurons；每日翻譯數個 post
+  綽綽有餘。
