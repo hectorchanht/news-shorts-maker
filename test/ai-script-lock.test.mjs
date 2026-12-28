@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 // Every translated field is Traditional Chinese, whatever the model wrote (conv-690).
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -25,4 +26,11 @@ test("a Simplified translation leaves as Traditional", async () => {
   assert.equal(out.segments_zh[0].text_zh, "參議員說話了");
   assert.deepEqual(out.seo_hashtags, ["#霍利", "#聽證會", "#JoshHawley"]);
   assert.deepEqual(await findScriptLeaks(JSON.stringify(out), "zh-Hant"), []);
+});
+
+// A push to main deploys `hawley-translator` only. `hawley-translator-hk` is an old copy put up by hand: on 2026-12-28 it
+// still returned Simplified after this lock was live.
+test("the poller calls the Worker that git deploys", () => {
+  const urls = readFileSync(new URL("../scripts/poll.py", import.meta.url), "utf8").match(/https:\/\/[\w-]+\.gowithin\.workers\.dev/g);
+  assert.deepEqual([...new Set(urls)], ["https://hawley-translator.gowithin.workers.dev"]);
 });
