@@ -50,6 +50,7 @@
  * - No database, no secrets, no posting — this Worker only translates.
  * - Review/publishing happens outside (see scripts/poll.py).
  */
+import { lockScriptSync, warmScript } from "@dawn-studio/zh-convert";
 
 const VISION_MODEL = "@cf/meta/llama-3.2-11b-vision-instruct";
 // NOTE 2026-10-05: @cf/meta/llama-3.1-8b-instruct was deprecated by Cloudflare
@@ -356,12 +357,16 @@ async function handleTranslate(request, env) {
     warnings.push(`translation failed: ${String(e?.message || e).slice(0, 200)}`);
   }
 
+  // The model is told to write Traditional Chinese and still slips into Simplified
+  // now and then; every translated field is converted before it leaves (conv-690).
+  await warmScript("zh-Hant");
+  const hant = (text) => text.split("\n").map((line) => lockScriptSync(line, "zh-Hant")).join("\n");
   return Response.json({
-    caption_zh: captionZh,
-    image_texts: slots,
-    segments_zh: segmentsZh,
-    seo_hook: seoHook,
-    seo_hashtags: seoTags,
+    caption_zh: hant(captionZh),
+    image_texts: slots.map((s) => ({ ...s, text_zh: hant(s.text_zh) })),
+    segments_zh: segmentsZh.map((s) => ({ ...s, text_zh: hant(s.text_zh) })),
+    seo_hook: hant(seoHook),
+    seo_hashtags: seoTags.map(hant),
     warnings,
   });
 }

@@ -1,0 +1,11 @@
+{
+  "name": "news-shorts-maker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "@dawn-studio/zh-convert": "github:hectorchanht/dawn-zh-convert#v0.8.2"
+  }
+}
